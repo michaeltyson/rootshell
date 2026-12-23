@@ -2379,6 +2379,16 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(context(document)?.word, "next")
     }
 
+    func testJoystickDrawerIsIndependentOfOverflow() {
+        let arrows = Model.ToolbarDrawerState.stacked(2).togglingArrows()
+        XCTAssertEqual(arrows, .arrows)
+        XCTAssertEqual(arrows.clamped(rowCount: 0), .arrows)
+        XCTAssertEqual(arrows.visibleRows(rowCount: 2), [])
+        XCTAssertEqual(arrows.togglingArrows(), .closed)
+        XCTAssertEqual(arrows.toggled(rowCount: 2, cycle: false), .stacked(1))
+        XCTAssertEqual(arrows.toggled(rowCount: 2, cycle: true), .cycling(0))
+    }
+
     func testJoystickArrowUsesDeadZoneAndDominantAxis() {
         XCTAssertNil(Model.joystickArrow(dx: 10, dy: 10))
         XCTAssertEqual(Model.joystickArrow(dx: 30, dy: 10), "\u{1b}[C")

@@ -697,6 +697,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var toolbarPinned = (leading: 0, trailing: 0)
     /// Width the gaps beside the pinned sections take from the row.
     private var toolbarSectionGaps: CGFloat = 0
+    private var arrowKeys: [Model.Key] = []
     private var configuredDrawers: [[Model.Key]] = []
     /// The layout slot each configured toolbar key stands for.
     private var slotsByToolbarKey: [Model.Key: KeySlot] = [:]
@@ -1789,6 +1790,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         configuredMainScrolls = toolbarLayout.mainRowScrolls
         configuredMinimumKeyWidth = KeyboardToolbarSize.currentMinimumKeyWidth
         configuredScrollSwipes = toolbarLayout.scrollingModifierSwipes
+        arrowKeys = [KeyID.arrowLeft, .arrowDown, .arrowUp, .arrowRight].compactMap { makeKey(for: .builtIn($0)) }
         configuredDrawers = toolbarLayout.drawerRows.map { $0.compactMap(key) }
         if manager.drawerOpenByDefault && !toolbarDrawerOpenByDefault && toolbarDrawerState == .closed {
             toolbarDrawerState = .closed.toggled(rowCount: configuredDrawers.count, cycle: manager.drawerToggleMode == .cycle)
@@ -2313,7 +2315,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             }
             let count: Int
             switch toolbarDrawerState {
-            case .closed: count = 0
+            case .closed, .arrows: count = 0
             case .stacked(let value): count = value
             case .cycling(let index): count = index + 1
             }
@@ -2824,7 +2826,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             for modifier in state.sweep.modifiers { heldLocks[modifier] = locks }
         }
         for cap in controls + rows.flatMap({ $0 }) + allToolbarRowButtons.map(\.keycap) {
-            if cap.key.action == .drawer { cap.selected = toolbarDrawerState != .closed }
+            if cap.key.action == .drawer { cap.selected = toolbarDrawerState != .closed && toolbarDrawerState != .arrows }
+            if cap.key.action == .joystick { cap.selected = toolbarDrawerState == .arrows }
             // The layout key stays lit while its layout waits for a held modifier.
             if cap.key.action == .nextLayout { cap.selected = pendingLayout.layout != nil }
             switch cap.key.action {
@@ -2916,7 +2919,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 opensKeyboard?()
             } else { sendCustomSequence(custom.sequence, completion: opensKeyboard) }
         case .joystick:
-            if isToolbarOnly { toggleToolbarDrawer() } else { showPage(.navigation) }
+            if isToolbarOnly { toggleToolbarDrawer(arrows: true) } else { showPage(.navigation) }
         case .modifier: break
         }
     }
@@ -3559,7 +3562,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         }
     }
 
-    private func toggleToolbarDrawer() {
+    private func toggleToolbarDrawer(arrows: Bool = false) {
         cancelInteraction(preservingModifiers: true, preservingSuggestions: true)
         // UIKit sizes a self-sizing input's hosting item when the keyboard window lays out.
         let layoutRoot: UIView = window ?? superview ?? self
@@ -3567,8 +3570,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         layoutIfNeeded()
         let oldRows = toolbarDrawerRows
         let oldHeight = toolbarDrawerHeight
-        toolbarDrawerState = toolbarDrawerState.toggled(rowCount: toolbarDrawerKeys.count,
-            cycle: KeyboardToolbarManager.shared.drawerToggleMode == .cycle)
+        toolbarDrawerState = arrows ? toolbarDrawerState.togglingArrows()
+            : toolbarDrawerState.toggled(rowCount: toolbarDrawerKeys.count, cycle: KeyboardToolbarManager.shared.drawerToggleMode == .cycle)
         let outgoing = rebuildToolbarDrawers(preservingRows: true)
         let incoming = toolbarDrawerRows.filter { !oldRows.contains($0) }
         // UIKit resizes the system container inside an animation block, but the card
@@ -3801,7 +3804,10 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             toolbarDrawerCache.removeAll()
         }
         toolbarDrawerState = toolbarDrawerState.clamped(rowCount: toolbarDrawerKeys.count)
-        let indices = toolbarDrawerState.visibleRows(rowCount: toolbarDrawerKeys.count)
+        // Reserve a distinct cache key outside the zero-based overflow rows.
+        let arrowRow = -1
+        let indices = toolbarDrawerState == .arrows ? [arrowRow]
+            : toolbarDrawerState.visibleRows(rowCount: toolbarDrawerKeys.count)
         let outgoing = toolbarDrawerIndices.compactMap { index -> UIScrollView? in
             preservingRows && indices.contains(index) ? nil : previousRows[index]?.0
         }
@@ -3827,7 +3833,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             row.alwaysBounceHorizontal = false
             addSubview(row)
             toolbarDrawerRows.append(row)
-            let buttons = makeToolbarRowButtons(toolbarDrawerKeys[index], in: row)
+            let buttons = makeToolbarRowButtons(index == arrowRow ? arrowKeys : toolbarDrawerKeys[index], in: row)
             toolbarDrawerButtons.append(buttons)
             toolbarDrawerCache[index] = (row, buttons)
         }

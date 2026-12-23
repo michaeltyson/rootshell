@@ -920,21 +920,25 @@ nonisolated enum TerminalTouchKeyboardModel {
     static let topRowOverhang: CGFloat = 6
 
     enum ToolbarDrawerState: Equatable {
-        case closed, stacked(Int), cycling(Int)
+        case closed, arrows, stacked(Int), cycling(Int)
+
+        func togglingArrows() -> Self {
+            self == .arrows ? .closed : .arrows
+        }
 
         func toggled(rowCount: Int, cycle: Bool) -> Self {
             guard rowCount > 0 else { return .closed }
             switch self {
-            case .closed: return cycle ? .cycling(0) : .stacked(1)
+            case .closed, .arrows: return cycle ? .cycling(0) : .stacked(1)
             case .stacked(let count): return !cycle && count < rowCount ? .stacked(count + 1) : .closed
             case .cycling(let index): return cycle && index + 1 < rowCount ? .cycling(index + 1) : .closed
             }
         }
 
         func clamped(rowCount: Int) -> Self {
-            guard rowCount > 0 else { return .closed }
             switch self {
-            case .closed: return .closed
+            case .closed, .arrows: return self
+            case _ where rowCount <= 0: return .closed
             case .stacked(let count): return .stacked(min(count, rowCount))
             case .cycling(let index): return .cycling(min(index, rowCount - 1))
             }
@@ -943,7 +947,7 @@ nonisolated enum TerminalTouchKeyboardModel {
         func visibleRows(rowCount: Int) -> [Int] {
             guard rowCount > 0 else { return [] }
             switch self {
-            case .closed: return []
+            case .closed, .arrows: return []
             case .stacked(let count): return Array((0..<min(count, rowCount)).reversed())
             case .cycling(let index): return [min(index, rowCount - 1)]
             }
