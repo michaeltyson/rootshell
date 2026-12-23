@@ -1809,7 +1809,7 @@ class SSHKeyManager: ObservableObject {
         // The key just decrypted: normalize the stored blob in place (#285).
         // The stored context stays in place for the migration to consume —
         // dedup waiters all pass through here, and only the first schedules.
-        if parsedKey.isEncrypted, let passphrase {
+        if parsedKey.isEncrypted, !SSHKeyParser.isEncryptedPEM(keyString), let passphrase {
             contextOwnedByMigration = true
             scheduleOpportunisticLegacyMigration(
                 id: id,
@@ -2583,6 +2583,12 @@ class SSHKeyManager: ObservableObject {
             return .skipped
         }
 
+        // PEM blobs remain encrypted. OpenSSH normalization would classify
+        // them as already normalized and discard their device-local passphrase.
+        if SSHKeyParser.isEncryptedPEM(keyString) {
+            return storedPassphrase?.isEmpty == false ? .clean : .needsUnlock
+        }
+
         do {
             switch try OpenSSHKeyNormalizer.normalize(keyString: keyString, passphrase: storedPassphrase) {
             case .alreadyPlaintext, .notOpenSSHContainer:
@@ -2745,7 +2751,7 @@ class SSHKeyManager: ObservableObject {
 
     /// One-time manual repair for a legacy-encrypted key with no local
     /// passphrase (typically synced from another device). Authenticates per
-    /// the key's policy, normalizes, and rewrites the blob in place.
+    /// the key's policy. PEM keys retain their encrypted blob and a local passphrase.
     func unlockLegacyKey(id: UUID, passphrase: String) async throws {
         guard let savedKey = savedKeys.first(where: { $0.id == id }) else {
             throw LoadError.keyNotFound
@@ -2781,6 +2787,25 @@ class SSHKeyManager: ObservableObject {
         }
 
         let expectedFingerprint = savedKey.fingerprint
+        if SSHKeyParser.isEncryptedPEM(keyString) {
+            let fingerprint = try await Task.detached(priority: .userInitiated) {
+                try SSHKeyParser.parse(keyString: keyString, passphrase: passphrase).fingerprint
+            }.value
+            guard fingerprint == expectedFingerprint else {
+                throw OpenSSHKeyNormalizer.NormalizerError.verificationFailed("Fingerprint mismatch")
+            }
+            let current = try keychainManager.loadPrivateKey(
+                identifier: identifier, authRequirement: savedKey.authRequirement, context: context)
+            guard current == keyData, let index = savedKeys.firstIndex(where: { $0.id == id }) else {
+                throw MigrationError.keyChangedDuringAuthentication
+            }
+            try keychainManager.savePassphrase(passphrase, forKey: identifier)
+            savedKeys[index].hasPassphrase = true
+            saveKeys()
+            applyLegacyMigrationOutcome(.clean, keyID: id)
+            return
+        }
+
         let normalizedData: Data? = try await Task.detached(priority: .userInitiated) {
             switch try OpenSSHKeyNormalizer.normalize(keyString: keyString, passphrase: passphrase) {
             case .normalized(let text):
@@ -2888,7 +2913,7 @@ class SSHKeyManager: ObservableObject {
             case .externalAgentUnavailable:
                 return "This key is served by an SSH agent on a Mac and can't be used on this device."
             case .legacyKeyNeedsUnlock(_, let keyName):
-                return "'\(keyName)' was imported with a passphrase on another device, and passphrases don't sync. Open Settings → SSH Keys → \(keyName) and unlock it once with its passphrase."
+                return "'\(keyName)' needs its passphrase on this device. Open Settings → SSH Keys → \(keyName) and unlock it once with its passphrase."
             }
         }
     }

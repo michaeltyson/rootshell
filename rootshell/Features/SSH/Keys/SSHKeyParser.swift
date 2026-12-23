@@ -25,7 +25,6 @@ nonisolated final class SSHKeyParser {
         case invalidFormat
         case unsupportedKeyType(String)
         case encryptedKeyNeedsPassphrase
-        case unsupportedEncryptedPEM
         case incorrectPassphrase
         case parseError(String)
 
@@ -37,8 +36,6 @@ nonisolated final class SSHKeyParser {
                 return "Unsupported key type: \(type). Supported types: RSA, Ed25519, ECDSA (P-256, P-384, P-521)."
             case .encryptedKeyNeedsPassphrase:
                 return "This key is encrypted. Please provide the passphrase to decrypt it."
-            case .unsupportedEncryptedPEM:
-                return "Encrypted PEM keys in this format aren't supported. Convert the key to the OpenSSH format first with: ssh-keygen -p -o -f <keyfile>"
             case .incorrectPassphrase:
                 return "Incorrect passphrase or corrupted key data."
             case .parseError(let message):
@@ -73,7 +70,7 @@ nonisolated final class SSHKeyParser {
         let rsaKey: RSAPrivateKey?         // Only for RSA keys
         let keyType: SSHKey.KeyType
         let fingerprint: String
-        let isEncrypted: Bool
+        fileprivate(set) var isEncrypted: Bool
         let rsaCRTParams: RSACRTParameters?  // CRT parameters for YubiKey import (RSA only)
         /// The CryptoKit P-256 key when this is an ecdsaP256 software key.
         /// OpenPubkey needs it to produce ES256 JWS signatures, which
@@ -167,13 +164,13 @@ nonisolated final class SSHKeyParser {
             return try parseOpenSSHFormat(keyString: trimmed, passphrase: passphrase)
         }
 
-        // Encrypted non-OpenSSH PEM (PKCS#8 "BEGIN ENCRYPTED PRIVATE KEY" or
-        // legacy PKCS#1 with Proc-Type/DEK-Info headers) can't be decrypted
-        // here — fail with an actionable message instead of silently ignoring
-        // the passphrase and reporting a generic format error.
-        if trimmed.contains("BEGIN ENCRYPTED PRIVATE KEY") ||
-           trimmed.contains("Proc-Type: 4,ENCRYPTED") {
-            throw ParserError.unsupportedEncryptedPEM
+        if isEncryptedPEM(trimmed) {
+            guard let passphrase, !passphrase.isEmpty else {
+                throw ParserError.encryptedKeyNeedsPassphrase
+            }
+            var parsed = try parseEncryptedPEM(trimmed, passphrase: passphrase)
+            parsed.isEncrypted = true
+            return parsed
         }
 
         // Fall back to PEM format
@@ -186,6 +183,54 @@ nonisolated final class SSHKeyParser {
     }
 
     // MARK: - PKCS#8 PEM Parsing
+
+    static func isEncryptedPEM(_ text: String) -> Bool {
+        text.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----") ||
+        text.contains("Proc-Type: 4,ENCRYPTED")
+    }
+
+    // Let BoringSSL handle both PKCS#8 and traditional PEM encryption.
+    // Only the in-memory DER representation goes to the existing SSH parsers.
+    private static func parseEncryptedPEM(_ pem: String, passphrase: String) throws -> ParsedKey {
+        // The default PEM password callback takes a NUL-terminated string.
+        guard !passphrase.utf8.contains(0), !pem.utf8.contains(0) else {
+            throw ParserError.invalidFormat
+        }
+        return try pem.withCString { bytes in
+            guard let input = CCryptoBoringSSL_BIO_new_mem_buf(bytes, -1) else {
+                throw ParserError.invalidFormat
+            }
+            defer { CCryptoBoringSSL_BIO_free(input) }
+            defer { CCryptoBoringSSL_ERR_clear_error() }
+            let key = passphrase.withCString { password in
+                CCryptoBoringSSL_PEM_read_bio_PrivateKey(
+                    input, nil, nil, UnsafeMutableRawPointer(mutating: password))
+            }
+            guard let key else { throw ParserError.incorrectPassphrase }
+            defer { CCryptoBoringSSL_EVP_PKEY_free(key) }
+
+            // Marshal directly into a BoringSSL byte builder. RSA uses PKCS#1,
+            // while Ed25519 and EC go through the PKCS#8 parser.
+            var output = CBB()
+            guard CCryptoBoringSSL_CBB_init(&output, 0) == 1 else {
+                throw ParserError.invalidFormat
+            }
+            defer { CCryptoBoringSSL_CBB_cleanup(&output) }
+            let rsa = CCryptoBoringSSL_EVP_PKEY_id(key) == EVP_PKEY_RSA
+            let encoded: Int32
+            if rsa, let rsaKey = CCryptoBoringSSL_EVP_PKEY_get0_RSA(key) {
+                encoded = CCryptoBoringSSL_RSA_marshal_private_key(&output, rsaKey)
+            } else {
+                encoded = CCryptoBoringSSL_EVP_marshal_private_key(&output, key)
+            }
+            guard encoded == 1, CCryptoBoringSSL_CBB_flush(&output) == 1,
+                  let contents = CCryptoBoringSSL_CBB_data(&output) else {
+                throw ParserError.parseError("Could not encode decrypted private key")
+            }
+            let der = Data(bytes: contents, count: CCryptoBoringSSL_CBB_len(&output))
+            return try rsa ? parseRSAPKCS1(derData: der) : parsePKCS8DER(derData: der)
+        }
+    }
 
     private static func parsePKCS8PEM(keyString: String) throws -> ParsedKey {
         // Extract base64 content
@@ -202,6 +247,10 @@ nonisolated final class SSHKeyParser {
             return try parseRSAPKCS1(derData: derData)
         }
 
+        return try parsePKCS8DER(derData: derData)
+    }
+
+    private static func parsePKCS8DER(derData: Data) throws -> ParsedKey {
         // Try Ed25519
         if let result = try? parseEd25519PKCS8(derData: derData) {
             return result

@@ -58,7 +58,7 @@ struct SSHKeyDetailView: View {
                         Label("Unlock Required", systemImage: "exclamationmark.triangle.fill")
                             .font(.subheadline.weight(.semibold))
                             .themedForeground(.orange)
-                        Text("This key was imported with a passphrase on another device. Unlock it once to use it here.")
+                        Text("This key needs its passphrase on this device. Unlock it once to use it here.")
                             .font(.caption)
                             .themedForeground(.secondary)
                         Button {
@@ -562,7 +562,7 @@ struct SSHKeyDetailView: View {
                 unlockLegacyKey()
             }
         } message: {
-            Text("This key was imported with a passphrase on another device. Enter it once to decrypt the key; it will then be protected by the Keychain and won't need the passphrase again.")
+            Text("Enter the key’s passphrase to unlock it on this device. For encrypted PEM keys, the passphrase is saved in the local Keychain.")
         }
         .alert("Rename Key", isPresented: $showingRenameAlert) {
             TextField("Key name", text: $newKeyName)
