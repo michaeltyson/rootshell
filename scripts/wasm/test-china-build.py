@@ -28,7 +28,7 @@ if not success:
 for name in {"rootshell-china", "HelixKit-product", "vim-product"} - targets:
     errors.append(f"Missing target {name}")
 for name in targets:
-    if name.startswith(("Merry", "SwiftOpenAI", "FluidAudio", "VPNTunnel", "rootshellvpn")):
+    if name.startswith(("Merry", "SwiftOpenAI", "VPNTunnel", "rootshellvpn")):
         errors.append(f"Unexpected target {name}")
 
 info = plistlib.loads((args.app / "Info.plist").read_bytes())
@@ -38,7 +38,7 @@ if "NSMicrophoneUsageDescription" in info:
     errors.append("Unexpected microphone permission for voice or dictation")
 for path in args.app.rglob("*"):
     if path.suffix in {".app", ".appex", ".systemextension", ".framework"} and (
-        "vpn" in path.name.lower() or path.name.startswith(("Merry", "SwiftOpenAI", "FluidAudio"))
+        "vpn" in path.name.lower() or path.name.startswith(("Merry", "SwiftOpenAI"))
     ):
         errors.append(f"Unexpected bundle {path.name}")
     if path.suffix == ".wasm":

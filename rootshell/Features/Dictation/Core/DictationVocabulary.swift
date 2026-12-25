@@ -14,6 +14,39 @@ nonisolated enum DictationVocabulary {
         var aliases: [String]
     }
 
+    /// Apple accepts contextual terms but has no separate list of spoken
+    /// aliases. Replace whole aliases in one pass so replacements never cascade.
+    struct Aliases {
+        private let pattern: NSRegularExpression
+        private let terms: [String: String]
+
+        init?(_ entries: [Entry]) {
+            var terms: [String: String] = [:]
+            for entry in entries {
+                for alias in entry.aliases where !alias.isEmpty && terms[alias.lowercased()] == nil {
+                    terms[alias.lowercased()] = entry.term
+                }
+            }
+            let alternatives = terms.keys.sorted { $0.count > $1.count }
+                .map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+            guard !alternatives.isEmpty,
+                  let pattern = try? NSRegularExpression(pattern: #"(?<!\w)(?:\#(alternatives))(?!\w)"#,
+                                                         options: .caseInsensitive) else { return nil }
+            self.pattern = pattern
+            self.terms = terms
+        }
+
+        func applying(to text: String) -> String {
+            let result = NSMutableString(string: text)
+            for match in pattern.matches(in: text, range: NSRange(location: 0, length: result.length)).reversed() {
+                if let term = terms[result.substring(with: match.range).lowercased()] {
+                    result.replaceCharacters(in: match.range, with: term)
+                }
+            }
+            return result as String
+        }
+    }
+
     /// Parses `term: alias, alias`.
     static func parse(_ line: String) -> Entry? {
         let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)

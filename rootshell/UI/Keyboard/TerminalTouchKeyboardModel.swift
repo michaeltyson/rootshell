@@ -1,6 +1,22 @@
 import Foundation
 import CoreGraphics
 
+/// UIKit may cancel a bottom-edge drag for Home after it crosses the
+/// joystick dead zone. Commit Up only on release or the first hold tick.
+nonisolated struct ToolbarJoystickPress {
+    private var pendingUp = false
+
+    mutating func begin(direction: String?, atBottom: Bool) -> Bool {
+        pendingUp = atBottom && direction == "\u{1b}[A"
+        return direction != nil && !pendingUp
+    }
+
+    mutating func finish(cancelled: Bool) -> Bool {
+        defer { pendingUp = false }
+        return pendingUp && !cancelled
+    }
+}
+
 /// Shared drawer gesture geometry for both keyboard implementations.
 nonisolated struct KeyboardToolbarDrawerDrag {
     let initialCount: Int
@@ -759,21 +775,15 @@ nonisolated enum TerminalTouchKeyboardModel {
     }
 
     enum ToolPage: Int, CaseIterable {
-        case typing, dictation, symbols, navigation, shortcuts
+        case typing, symbols = 2, navigation, shortcuts
 
         var title: String {
             switch self {
             case .typing: return String(localized: "Keyboard")
-            case .dictation: return String(localized: "Dictation")
             case .symbols: return String(localized: "Symbols")
             case .navigation: return String(localized: "Navigation")
             case .shortcuts: return String(localized: "Shortcuts")
             }
-        }
-
-        /// Pages in swipe order; Dictation only when the feature is available and on.
-        static func pages(dictation: Bool) -> [Self] {
-            dictation ? allCases : allCases.filter { $0 != .dictation }
         }
 
         func moved(by offset: Int, in pages: [Self] = Self.allCases) -> Self {

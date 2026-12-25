@@ -104,6 +104,7 @@ class KeyboardArrowJoystickButton: UIView {
     private var isTouching = false
 
     // Joystick state
+    private var press = ToolbarJoystickPress()
     private var currentDirection: ArrowDirection?
     private var autoRepeatTimer: Timer?
 
@@ -229,18 +230,20 @@ class KeyboardArrowJoystickButton: UIView {
             // Direction changed
             stopAutoRepeat()
             currentDirection = newDirection
+            let immediate = press.begin(direction: newDirection?.key, atBottom: currentTouchMode != .accessory)
 
             if let dir = newDirection {
                 // Cancel parent scroll touches
                 delegate?.cancelScrollTouches()
 
-                // Send key immediately
-                sendKey(dir)
-                playInputClick()
+                if immediate {
+                    sendKey(dir)
+                    playInputClick()
+                }
 
                 autoRepeatTiming = .toolbarJoystick
                 if autoRepeatTiming.isEnabled {
-                    autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: autoRepeatTiming.delay, repeats: false) { [weak self] _ in
+                    autoRepeatTimer = Timer.scheduledTimer(withTimeInterval: immediate ? autoRepeatTiming.delay : max(0.2, autoRepeatTiming.delay), repeats: false) { [weak self] _ in
                         self?.startAutoRepeat()
                     }
                 }
@@ -265,6 +268,11 @@ class KeyboardArrowJoystickButton: UIView {
         // If long press toggled mode, don't fire tap
         if isLongPressDetected { return }
 
+        if press.finish(cancelled: false) {
+            sendKey(.up)
+            playInputClick()
+        }
+
         // Drawer mode: tap toggles drawer
         if mode == .drawer {
             onDrawerToggle?()
@@ -277,6 +285,7 @@ class KeyboardArrowJoystickButton: UIView {
     }
 
     func cancelTouchInteraction() {
+        _ = press.finish(cancelled: true)
         currentTouch = nil
         longPressTimer?.invalidate()
         longPressTimer = nil
@@ -335,7 +344,7 @@ class KeyboardArrowJoystickButton: UIView {
             guard let self, self.validateTouchInteraction(), let dir = self.currentDirection else { return }
             self.sendKey(dir)
         }
-        // Send one immediately at repeat start
+        if press.finish(cancelled: false) { playInputClick() }
         sendKey(dir)
     }
 

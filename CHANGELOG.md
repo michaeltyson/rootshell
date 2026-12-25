@@ -1595,9 +1595,9 @@ These defaults apply only to settings you haven’t changed.
 
 ### Dictation in More Languages
 
-- **SenseVoice for Chinese, Japanese, and Korean:** Added on-device SenseVoice dictation for Chinese, Cantonese, Japanese, Korean, and English. Choose a language in Settings -> Terminal -> Dictation, then download SenseVoice under Speech Model. Choosing Chinese, Cantonese, Japanese, or Korean automatically selects SenseVoice; choosing a language it does not support switches to Parakeet. Audio stays on your device.
+- **Additional dictation languages:** Added Chinese, Cantonese, Japanese, and Korean.
 - **CJK Spacing and Punctuation:** Chinese and Japanese phrases join without extra spaces in Prose and Agent Prompt modes. Command mode preserves spaces between phrases so separate shell arguments stay separate, and removes full-width sentence punctuation.
-- **Numbers and Vocabulary Boost:** SenseVoice always writes numbers as digits, and its settings now make that clear. Vocabulary Boost remains available with Parakeet models only.
+- **Numbers and Vocabulary Boost:** Clarified language-specific settings.
 
 ### Faster File Transfers
 
@@ -1660,7 +1660,7 @@ These defaults apply only to settings you haven’t changed.
 
 ### More Dictation Options
 
-- **On-Device Dictation:** Alongside Apple system dictation, rootshell now offers customizable on-device dictation for commands and coding-agent prompts, with multiple Parakeet models. Audio stays on your device. Enable Settings -> Terminal -> Dictation and download the speech and speech-detection models. Parakeet v3 supports 25 European languages; choose Ultra for greater accuracy, Redux for a smaller download, or v2 for English-only recognition.
+- **On-Device Dictation:** Added customizable on-device dictation for commands and coding-agent prompts.
 - **Quick Access:** Swipe left on rootshell's custom terminal keyboard to open Dictation, add the Dictation toolbar key, or press Option-Command-R for a floating panel. Press the shortcut again to close the panel. On Mac, it is also available from Shell -> Dictation.
 - **Preview, Live, and Hands-Free Modes:** Preview lets you review text before choosing Insert or Run. Live inserts each phrase when you pause without pressing Return. Hands-Free inserts and submits each phrase automatically, useful for conversations with a coding agent.
 - **Formatting and Vocabulary:** Command formatting turns spoken symbols such as "dash dash help" into `--help`. Prose preserves sentences and punctuation; Agent Prompt removes filler words and understands line breaks and code naming styles. Add custom vocabulary or boost terms from the terminal screen.

@@ -450,7 +450,7 @@ private struct SwipeStep: View {
     let onBack: () -> Void
 
     private typealias Page = TerminalTouchKeyboardModel.ToolPage
-    private let pages = Page.pages(dictation: DictationSupport.isEnabled)
+    private let pages = Page.allCases
     @State private var visited: Set<Page> = [.typing]
     @State private var currentPage: Page = .typing
     @State private var sample = ""
@@ -578,7 +578,6 @@ private extension TerminalTouchKeyboardModel.ToolPage {
     var chooserSymbol: String {
         switch self {
         case .typing: "keyboard"
-        case .dictation: "mic.fill"
         case .symbols: "number"
         case .navigation: "arrow.up.and.down.and.arrow.left.and.right"
         case .shortcuts: "command"
@@ -677,8 +676,8 @@ private struct FinishStep: View {
             ]
         case .custom where DictationSupport.isEnabled:
             [
-                ("hand.draw", "Swipe left or right across the keys for Dictation, Symbols, Navigation, and Shortcuts."),
-                ("mic", "Dictation runs on this device. Audio never leaves it."),
+                ("hand.draw", "Swipe left or right across the keys for Symbols, Navigation, and Shortcuts."),
+                ("mic", "Tap the mic to dictate and edit above the keyboard."),
                 ("arrow.up.and.down", "Swipe up or down on the letter keys to change the keyboard’s height."),
                 ("keyboard", "Tap the keyboard key beside 123 to use the system keyboard for emoji or other languages. It switches for this session only."),
                 ("arrow.left.and.right", "Hold Space and drag to move the cursor."),

@@ -556,7 +556,7 @@ extension MainView {
                 // Passthrough HUD: hand the keyboard back if its field took it.
                 restoreFirstResponderAfterHUDDismissal()
             }
-            #if canImport(FluidAudio) && !CHINA_BUILD
+            #if canImport(Speech) && !CHINA_BUILD
             .onChange(of: showDictationHUD) { _, presented in
                 guard !presented else { return }
                 DictationController.shared.stop(ownedBy: DictationController.hudOwner)

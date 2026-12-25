@@ -83,7 +83,7 @@ nonisolated struct DictationFormatter: Sendable {
         return style != .command && isUnspaced(last) && isUnspaced(first) ? "" : " "
     }
 
-    /// Drops spaces between Han or kana characters; SenseVoice spaces its Japanese tokens.
+    /// Drops spaces between Han or kana characters..
     static func closingUnspacedGaps(_ text: String) -> String {
         var out = ""
         var gap = ""
@@ -372,7 +372,7 @@ nonisolated struct DictationFormatter: Sendable {
         return tokens
     }
 
-    /// Parakeet capitalizes sentence starts and product names, and may spell
+    /// Speech recognition capitalizes sentence starts and product names, and may spell
     /// short commands in caps (LS); shells want lowercase. Mixed case (macOS)
     /// and longer all-caps names (PATH) keep their case.
     private static func commandCase(_ word: String) -> String {

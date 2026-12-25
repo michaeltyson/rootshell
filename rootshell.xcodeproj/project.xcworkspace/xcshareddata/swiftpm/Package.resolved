@@ -1,5 +1,5 @@
 {
-  "originHash" : "43b58c50a08a1e76a296ccef439d0875470aff489bc66ff88a529a8d876e435e",
+  "originHash" : "f90d07c1f332af5661f8bd3a37a0468ac45da7b46ce7eee908160f520a631408",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -44,15 +44,6 @@
       "state" : {
         "revision" : "bfa0a07a69565d8fb5ce0d99379203801c60d154",
         "version" : "0.2.4"
-      }
-    },
-    {
-      "identity" : "fluidaudio-rootshell",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/kitknox/fluidaudio-rootshell.git",
-      "state" : {
-        "revision" : "942bd09058e151eb912f428a47ad384367c5c204",
-        "version" : "0.17.4-rootshell.3"
       }
     },
     {

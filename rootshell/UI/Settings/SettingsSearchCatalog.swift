@@ -35,7 +35,6 @@ enum SettingsSearchDestination: String, Hashable, CaseIterable {
     case toolbarKeys
     case touchKeyboard
     case dictation
-    case dictationModels
     case dictationVocabulary
     case newTabAction
     case multiplexerTabCloseAction
@@ -235,13 +234,9 @@ extension SettingsSearchDestination {
                  keywords: ["toolbar", "custom keys"])
         case .dictation:
             Meta(section: .terminal, title: String(localized: "Dictation"), systemImage: "mic",
-                 keywords: ["dictation", "speech", "voice", "microphone", "speech to text", "transcribe", "parakeet",
-                            "fluidaudio", "on device", "offline", "voice typing", "preview", "live", "hands-free",
+                 keywords: ["dictation", "speech", "voice", "microphone", "speech to text", "transcribe", "Apple Speech",
+                            "on device", "offline", "voice typing", "preview", "live", "hands-free",
                             "agent prompt", "voice commands", "press enter", "scratch that", "filler words"])
-        case .dictationModels:
-            Meta(section: .terminal, title: String(localized: "Speech Model"), systemImage: "cpu",
-                 keywords: ["parakeet", "ultra", "redux", "v2", "v3", "download", "delete", "model", "storage",
-                            "neural engine", "language"])
         case .dictationVocabulary:
             Meta(section: .terminal, title: String(localized: "Vocabulary Boost"), systemImage: "text.book.closed",
                  keywords: ["vocabulary", "custom words", "boost", "kubectl", "hostnames", "identifiers",
@@ -463,7 +458,7 @@ extension SettingsSearchDestination {
             return AppIconManager.isSupported
         case .touchKeyboard:
             return !SearchBuild.isCatalyst && !SearchBuild.isVisionOS
-        case .dictation, .dictationModels, .dictationVocabulary:
+        case .dictation, .dictationVocabulary:
             return DictationSupport.isCompiled
         case .promptAndUsername, .bookmarkedLocations, .locationDiary:
             return !SearchBuild.isCatalyst
@@ -1207,17 +1202,16 @@ struct SettingsSearchEntry: Identifiable, Hashable {
             row("dictation-language", String(localized: "Dictation Language"), in: .dictation, icon: "globe",
                 keywords: ["language", "multilingual", "english", "german", "spanish", "french"]),
             row("dictation-insert-text", String(localized: "Insert Text"), in: .dictation, icon: "text.insert",
-                keywords: ["preview", "live", "hands-free", "commit", "auto insert", "press return"]),
+                keywords: ["preview", "live", "hands-free", "commit", "auto insert", "press return"], available: SearchBuild.isCatalyst || isVisionOS),
             row("dictation-formatting", String(localized: "Dictation Formatting"), in: .dictation, icon: "textformat",
                 keywords: ["command", "prose", "agent prompt", "spoken symbols", "dash", "slash", "lowercase"]),
             row("dictation-agent", String(localized: "Agent Prompts"), in: .dictation, icon: "sparkles",
                 keywords: ["claude code", "codex", "filler words", "camel case", "snake case", "file mention",
                            "slash command", "quick replies", "new line"]),
             row("dictation-voice-commands", String(localized: "Voice Commands"), in: .dictation, icon: "command",
-                keywords: ["press enter", "scratch that", "escape", "control c", "tab"]),
+                keywords: ["press enter", "scratch that", "escape", "control c", "tab"], available: SearchBuild.isCatalyst || isVisionOS),
             row("dictation-advanced", String(localized: "Stop After Silence"), in: .dictation, icon: "timer",
-                keywords: ["silence", "pause", "phrase", "threshold", "sensitivity", "keep loaded", "memory",
-                           "numbers", "digits", "precision", "int4"]),
+                keywords: ["silence", "pause", "phrase"]),
 
             // MARK: Voice Agent
             row("voice-selection", String(localized: "Voice"), in: .voiceAgent,
@@ -1383,19 +1377,13 @@ func settingsSearchDestinationView(for destination: SettingsSearchDestination) -
     case .toolbarKeys:
         KeyboardToolbarSettingsView()
     case .dictation:
-        #if canImport(FluidAudio) && !CHINA_BUILD
+        #if canImport(Speech) && !CHINA_BUILD
         DictationSettingsView()
         #else
         EmptyView()
         #endif
-    case .dictationModels:
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        DictationModelsView()
-        #else
-        EmptyView()
-        #endif
     case .dictationVocabulary:
-        #if canImport(FluidAudio) && !CHINA_BUILD
+        #if canImport(Speech) && !CHINA_BUILD
         DictationVocabularyView()
         #else
         EmptyView()

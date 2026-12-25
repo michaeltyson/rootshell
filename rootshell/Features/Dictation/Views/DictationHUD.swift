@@ -1,4 +1,4 @@
-#if canImport(FluidAudio) && !CHINA_BUILD
+#if canImport(Speech) && !CHINA_BUILD
 //
 //  DictationHUD.swift
 //  rootshell
@@ -34,10 +34,8 @@ private struct DictationPanel: View {
     let width: CGFloat
 
     private var controller: DictationController { .shared }
-    private var store: DictationModelStore { .shared }
     @Setting(Settings.Dictation.formatting) private var formatting
     @Setting(Settings.Dictation.commitMode) private var commitMode
-    @Setting(Settings.Dictation.encoderPrecision) private var precision
     @State private var editing = false
     @State private var draft = ""
 
@@ -45,13 +43,9 @@ private struct DictationPanel: View {
         VStack(spacing: 0) {
             header
             Divider()
-            if controller.modelReady {
-                transcript
-                Divider()
-                controls
-            } else {
-                download
-            }
+            transcript
+            Divider()
+            controls
         }
         .frame(width: width)
         .floatingHUDPanelBackground()
@@ -100,7 +94,7 @@ private struct DictationPanel: View {
 
     private var statusText: String {
         switch controller.phase {
-        case .preparing: return String(localized: "Loading \(controller.model.displayName)…")
+        case .preparing: return String(localized: "Preparing Apple Speech…")
         case .listening:
             if let agent = controller.agentName {
                 return String(localized: "Listening · \(controller.style.displayName) for \(agent)")
@@ -108,7 +102,7 @@ private struct DictationPanel: View {
             return String(localized: "Listening · \(controller.style.displayName)")
         case .finishing: return String(localized: "Finishing…")
         case .failed(let message): return message
-        case .idle: return String(localized: "\(controller.model.displayName) · On device · \(controller.commitMode.displayName)")
+        case .idle: return String(localized: "Apple Speech · On device · \(controller.commitMode.displayName)")
         }
     }
 
@@ -242,36 +236,10 @@ private struct DictationPanel: View {
         }
         controller.insert(submit: submit, into: target())
     }
-
-    // MARK: - Download
-
-    private var download: some View {
-        let model = controller.model
-        let speech = store.state(.speech(model))
-        return VStack(alignment: .leading, spacing: 10) {
-            Text("On-device dictation uses \(model.displayName) (\(model.downloadMegabytes(precision)) MB). Audio never leaves this device.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            switch speech {
-            case .downloading(let value):
-                ProgressView(value: value)
-                Button("Cancel") { store.cancel(.speech(model)) }
-            case .failed(let message):
-                Text(message).font(.caption).foregroundStyle(.red)
-                Button("Try Again") { store.downloadForListening(model) }
-                    .buttonStyle(.borderedProminent)
-            default:
-                Button("Download") { store.downloadForListening(model) }
-                    .buttonStyle(.borderedProminent)
-            }
-        }
-        .padding(16)
-    }
 }
 
 /// Stock bordered styles turn flat grey on glass when disabled; this keeps the
-/// look and dims instead, matching the keyboard's Dictation page.
+/// look and dims instead.
 private struct DictationHUDButtonStyle: ButtonStyle {
     let prominent: Bool
     @Environment(\.isEnabled) private var isEnabled

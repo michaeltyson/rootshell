@@ -726,8 +726,8 @@ extension VNCKeyboardAccessoryCoordinator: TerminalTouchKeyboardHost {
 }
 #endif
 
-#if canImport(FluidAudio) && !CHINA_BUILD
-/// The keyboard's Dictation page types into the remote screen.
+#if canImport(Speech) && !CHINA_BUILD
+/// The dictation composer types into the remote screen.
 extension VNCKeyboardAccessoryCoordinator: DictationTarget {
     var dictationCanReceive: Bool { keyboardIsFirstResponder }
     var dictationAgentName: String? { nil }

@@ -33,6 +33,29 @@ final class TextFieldTouchKeyboard: NSObject {
 
     private let presentations = NSMapTable<UIWindow, Presentation>.weakToStrongObjects()
     private let excluded = NSHashTable<UIResponder>.weakObjects()
+    // Keep the draft's host separate so editing never retargets the field
+    // that opened dictation. Install its input before the responder handoff.
+    private weak var draftField: UITextView?
+    private var draftPresentation: Presentation?
+
+    func prepareDraft(_ field: UITextView, keyboard: TerminalTouchKeyboardView?,
+                      themeSource: TerminalTouchKeyboardHost?, useTouchKeyboard: Bool) {
+        guard let window = field.window else { return }
+        draftField = field
+        draftPresentation = nil
+        guard useTouchKeyboard else { return }
+        let presentation = Presentation(window: window) { [weak self] in self?.switchToAppleKeyboard() }
+        presentation.host.target = field
+        presentation.host.themeSource = themeSource
+        presentation.keyboard.host = presentation.host
+        presentation.keyboard.textFieldMode = keyboard?.textFieldMode == .keysOnly ? .keysOnly : .toolbar
+        if let keyboard { presentation.keyboard.restorePresentationState(keyboard.presentationState) }
+        draftPresentation = presentation
+        field.inputView = presentation.input
+    }
+
+    var draftKeyboard: TerminalTouchKeyboardView? { draftPresentation?.keyboard }
+
     private weak var activeField: UIView?
     /// Switched to Apple's keyboard with the switch key, until editing ends.
     private weak var appleKeyboardField: UIView?
@@ -91,6 +114,10 @@ final class TextFieldTouchKeyboard: NSObject {
         if field.inputView is TerminalTouchKeyboardInputView { Self.setInputView(nil, on: field) }
         if appleKeyboardField === field { appleKeyboardField = nil }
         if activeField === field { activeField = nil }
+        if draftField === field {
+            draftPresentation = nil
+            draftField = nil
+        }
     }
 
     private func refreshActiveField() {
@@ -111,10 +138,15 @@ final class TextFieldTouchKeyboard: NSObject {
             Self.reload(field)
             return
         }
+        if field === draftField, let draftPresentation {
+            if field.inputView !== draftPresentation.input {
+                Self.setInputView(draftPresentation.input, on: field)
+                Self.reload(field)
+            }
+            return
+        }
         let presentation = presentation(for: window)
-        let retargeted = presentation.host.target !== field
         presentation.host.target = field as? (UIView & UITextInput)
-        if retargeted { presentation.keyboard.dictationTargetDidChange() }
         // An address or ASCII field gets a Latin layout.
         presentation.keyboard.hostInputDidChange()
         // A field that took the terminal toolbar with Apple's keyboard keeps it.
@@ -126,6 +158,9 @@ final class TextFieldTouchKeyboard: NSObject {
     }
 
     private func wants(_ field: UIView) -> Bool {
+        if field === draftField {
+            return draftPresentation != nil && field !== appleKeyboardField
+        }
         let store = SettingsStore.shared
         guard store.value(Settings.Keyboard.touchEnabled), store.value(Settings.Keyboard.touchInTextFields),
               !KeyboardTracker.shared.isHardwareKeyboard, field !== appleKeyboardField, !excluded.contains(field),
@@ -167,7 +202,7 @@ final class TextInputTouchKeyboardHost: TerminalTouchKeyboardHost {
     weak var target: (UIView & UITextInput)? {
         didSet {
             guard oldValue !== target else { return }
-            #if canImport(FluidAudio) && !CHINA_BUILD
+            #if canImport(Speech) && !CHINA_BUILD
             // Invalidate before retargeting: a phrase still decoding must not reach the new field.
             dictationSession?.invalidate()
             dictationSession = target.map { TextFieldDictationTarget(field: $0) }
@@ -176,16 +211,17 @@ final class TextInputTouchKeyboardHost: TerminalTouchKeyboardHost {
     }
     /// The fixed end of a Shift-extended selection.
     private var selectionAnchor: UITextPosition?
-    #if canImport(FluidAudio) && !CHINA_BUILD
-    /// The only strong reference; the dictation controller and pane hold it weakly.
+    #if canImport(Speech) && !CHINA_BUILD
+    /// The only strong reference; the dictation controller and composer hold it weakly.
     private var dictationSession: TextFieldDictationTarget?
     var touchKeyboardDictationTarget: DictationTarget? { dictationSession }
     #endif
 
     private enum Motion { case left, right, up, down, start, end }
 
+    weak var themeSource: TerminalTouchKeyboardHost?
     var touchKeyboardThemeColors: ThemeManager.ThemeInfo.ThemeColors? {
-        ThemeManager.shared.currentThemeInfo?.colors
+        themeSource?.touchKeyboardThemeColors ?? ThemeManager.shared.currentThemeInfo?.colors
     }
 
     var touchKeyboardCanSend: Bool { target?.isFirstResponder == true && target?.window != nil }
@@ -346,7 +382,7 @@ final class TextInputTouchKeyboardHost: TerminalTouchKeyboardHost {
     }
 }
 
-#if canImport(FluidAudio) && !CHINA_BUILD
+#if canImport(Speech) && !CHINA_BUILD
 /// Dictation into one field, shaped for form input: sentences, or Command's
 /// spoken symbols where corrections are off; hands-free never presses Return.
 /// Invalidated when focus moves, so a late phrase never reaches the next field.

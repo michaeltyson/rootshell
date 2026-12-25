@@ -12,6 +12,21 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         var presentation = Model.PresentationState()
     }
 
+    func testBottomJoystickDefersUpUntilReleaseOrHold() {
+        var press = ToolbarJoystickPress()
+        let up = Model.joystickArrow(dx: 5, dy: -25)
+        XCTAssertFalse(press.begin(direction: up, atBottom: true))
+        XCTAssertFalse(press.finish(cancelled: true))
+        XCTAssertFalse(press.finish(cancelled: false))
+        XCTAssertFalse(press.begin(direction: up, atBottom: true))
+        XCTAssertTrue(press.finish(cancelled: false))
+        XCTAssertFalse(press.finish(cancelled: false))
+        XCTAssertTrue(press.begin(direction: up, atBottom: false))
+        XCTAssertFalse(press.begin(direction: up, atBottom: true))
+        XCTAssertTrue(press.begin(direction: "\u{1b}[C", atBottom: true))
+        XCTAssertFalse(press.finish(cancelled: false))
+    }
+
     func testKeyboardStateIsSharedAcrossTabsByDefault() {
         var store = Model.StateStore<KeyboardState>()
         let first = store.state(tabID: UUID(), perTab: false) { KeyboardState() }
@@ -1032,16 +1047,11 @@ final class TerminalTouchKeyboardTests: XCTestCase {
         XCTAssertEqual(Model.ToolPage.navigation.moved(by: -1), .symbols)
     }
 
-    func testDictationIsTheFirstLeftSwipeOnlyWhenEnabled() {
-        let enabled = Model.ToolPage.pages(dictation: true)
-        let disabled = Model.ToolPage.pages(dictation: false)
-        XCTAssertEqual(Model.ToolPage.typing.moved(by: 1, in: enabled), .dictation)
-        XCTAssertEqual(Model.ToolPage.dictation.moved(by: 1, in: enabled), .symbols)
-        XCTAssertEqual(Model.ToolPage.typing.moved(by: 1, in: disabled), .symbols)
-        XCTAssertEqual(Model.ToolPage.symbols.moved(by: -1, in: disabled), .typing)
-        XCTAssertEqual(Model.ToolPage.typing.moved(by: -1, in: disabled), .shortcuts)
-        // A page that left the set falls back to typing rather than a neighbor.
-        XCTAssertEqual(Model.ToolPage.dictation.moved(by: 1, in: disabled), .typing)
+    func testDictationDoesNotDisplaceKeyboardPages() {
+        XCTAssertEqual(Model.ToolPage.allCases, [.typing, .symbols, .navigation, .shortcuts])
+        XCTAssertEqual(Model.ToolPage.typing.moved(by: 1), .symbols)
+        XCTAssertEqual(Model.ToolPage.symbols.moved(by: -1), .typing)
+        XCTAssertEqual(Model.ToolPage.typing.moved(by: -1), .shortcuts)
     }
 
     func testPageSwipeRequiresDeliberateHorizontalMovement() {

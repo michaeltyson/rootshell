@@ -1,4 +1,4 @@
-#if canImport(FluidAudio) && !CHINA_BUILD
+#if canImport(Speech) && !CHINA_BUILD
 import UIKit
 
 /// Where dictated text goes. The terminal pane that had focus when listening began.

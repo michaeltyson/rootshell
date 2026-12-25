@@ -623,7 +623,7 @@ extension MainView {
         }
         #endif
 
-        #if canImport(FluidAudio) && !CHINA_BUILD
+        #if canImport(Speech) && !CHINA_BUILD
         observerBag.observeOnMainActor(.toggleDictation) { [self] notification in
             // Keybinds post this directly, bypassing the menu's own check.
             guard DictationSupport.isEnabled, self.shouldHandleNotification(notification) else { return }

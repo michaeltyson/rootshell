@@ -1,9 +1,9 @@
-#if canImport(FluidAudio) && !CHINA_BUILD
+#if canImport(Speech) && !CHINA_BUILD
 //
 //  DictationController.swift
 //  rootshell
 //
-//  The single listening session shared by the keyboard pane and the HUD.
+//  The single listening session shared by the composer and the HUD.
 //  Only one microphone owner exists at a time, so this is app-wide.
 //
 
@@ -44,9 +44,6 @@ final class DictationController {
     var previewText: String { phrases.reduce("") { DictationFormatter.joining($0, $1, style: style) } }
     var canUndo: Bool { commitMode == .preview ? !phrases.isEmpty : insertedCount > 0 }
 
-    var model: DictationModel { SettingsStore.shared.get(Settings.Dictation.model) }
-    var modelReady: Bool { DictationModelStore.shared.isReady(model) }
-
     @ObservationIgnored private weak var target: DictationTarget?
     /// The surface that started listening, so hiding another one never stops it.
     @ObservationIgnored private weak var owner: AnyObject?
@@ -62,8 +59,6 @@ final class DictationController {
     @ObservationIgnored private var insertedChunks: [String] = []
     /// Hands-Free: the current utterance typed text that still needs its Return.
     @ObservationIgnored private var utteranceTyped = false
-    /// The session holding a use of the engine's models, released exactly once.
-    @ObservationIgnored private var leasedSession: UUID?
     @ObservationIgnored private var pendingInsert: Bool?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
@@ -83,13 +78,6 @@ final class DictationController {
                 MainActor.assumeIsolated { self?.stop() }
             })
         }
-        observers.append(center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
-                                            object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard self?.isActive == false else { return }
-                Task { await DictationEngine.shared.unload() }
-            }
-        })
     }
 
     // MARK: - Session
@@ -98,15 +86,10 @@ final class DictationController {
         isActive ? stop() : start(target: target, agentHint: agentHint, owner: owner)
     }
 
-    func start(target: DictationTarget, agentHint: Bool = false, owner: AnyObject? = nil) {
+    func start(target: DictationTarget, agentHint: Bool = false, owner: AnyObject? = nil, reviewBeforeSending: Bool = false) {
         guard !isActive else { return }
         let settings = SettingsStore.shared
-        let model = settings.get(Settings.Dictation.model)
-        guard DictationModelStore.shared.isReady(model) else {
-            phase = .failed(DictationError.modelMissing.localizedDescription)
-            return
-        }
-        let setting = settings.get(Settings.Dictation.commitMode)
+        let setting: DictationCommitMode = reviewBeforeSending ? .preview : settings.get(Settings.Dictation.commitMode)
         let mode: DictationCommitMode = setting == .handsFree && !target.dictationAllowsAutoSubmit ? .live : setting
         if self.target !== target || commitMode != mode { insertedChunks = []; insertedCount = 0 }
         self.target = target
@@ -120,14 +103,14 @@ final class DictationController {
             style: style,
             removeFillers: settings.get(Settings.Dictation.removeFillers),
             spokenCode: settings.get(Settings.Dictation.spokenCode),
-            voiceCommands: settings.get(Settings.Dictation.voiceCommands),
+            voiceCommands: !reviewBeforeSending && settings.get(Settings.Dictation.voiceCommands),
             quickReplies: settings.get(Settings.Dictation.quickReplies)))
         partial = ""
         utteranceTyped = false
         phase = .preparing
         let session = UUID()
         self.session = session
-        startTask = Task { await self.begin(session: session, model: model, target: target) }
+        startTask = Task { await self.begin(session: session, target: target) }
     }
 
     /// Stops listening; the phrase in progress is still decoded.
@@ -153,7 +136,6 @@ final class DictationController {
 
     /// Stops listening and drops the phrase in progress.
     func cancel() {
-        releaseModels()
         startTask?.cancel()
         startTask = nil
         session = UUID()
@@ -248,17 +230,11 @@ final class DictationController {
         deliveredGeneration = target?.dictationInputGeneration
     }
 
-    /// Returns this session's use of the models, once. Other sessions' uses keep them loaded.
-    private func releaseModels() {
-        guard leasedSession != nil else { return }
-        leasedSession = nil
-        let minutes = SettingsStore.shared.get(Settings.Dictation.keepLoadedMinutes)
-        Task { await DictationEngine.shared.release(keepLoadedMinutes: minutes) }
-    }
-
-    // MARK: - Private
-
-    private func begin(session: UUID, model: DictationModel, target: DictationTarget) async {
+    private func begin(session: UUID, target: DictationTarget) async {
+        guard #available(iOS 26, macCatalyst 26, visionOS 26, *) else {
+            fail(DictationError.unavailable, session: session)
+            return
+        }
         guard await AVAudioApplication.requestRecordPermission() else {
             fail(DictationError.microphoneDenied, session: session)
             return
@@ -266,49 +242,16 @@ final class DictationController {
         guard self.session == session else { return }
         NotificationCenter.default.post(name: .microphoneCaptureWillBegin, object: self)
         let settings = SettingsStore.shared
-        let engine = DictationEngine.shared
-        // Cancelled on every exit that doesn't hand it to self.recognizer; its task
-        // would otherwise wait forever for audio.
-        var pendingRecognizer: DictationRecognizer?
+        let recognizer = DictationRecognizer()
         do {
-            try await engine.acquire(model: model, precision: settings.get(Settings.Dictation.encoderPrecision))
-            guard self.session == session else {
-                // Cancelled while loading; this use was never recorded, so return it here.
-                let minutes = settings.get(Settings.Dictation.keepLoadedMinutes)
-                await engine.release(keepLoadedMinutes: minutes)
-                return
-            }
-            leasedSession = session
-            let boost = settings.get(Settings.Dictation.vocabularyEnabled) && model.supportsVocabularyBoost
-                && DictationModelStore.shared.state(.vocabulary) == .ready
-            await engine.configureVocabulary(boost ? vocabulary(for: target) : [])
-            let vad = try await engine.vadManager()
-            // A cancel since the lease was taken already released it.
-            guard self.session == session else { return }
-
-            let language = settings.get(Settings.Dictation.language)
+            let terms = settings.get(Settings.Dictation.vocabularyEnabled) ? vocabulary(for: target) : []
             var silence = settings.get(Settings.Dictation.autoStopSilence)
-            // Prompts and hands-free conversations run long; give them room to think.
             if silence > 0, style == .agent || commitMode == .handsFree { silence = max(silence, 60) }
-            let recognizer = DictationRecognizer(engine: engine, vad: vad, configuration: .init(
-                language: language.isEmpty ? nil : language,
-                speechThreshold: settings.get(Settings.Dictation.speechThreshold),
-                pauseDuration: settings.get(Settings.Dictation.pauseDuration),
-                autoStopSilence: silence,
-                normalizeNumbers: settings.get(Settings.Dictation.numberNormalization) && model.usesNumberNormalizer,
-                boost: boost))
-            pendingRecognizer = recognizer
-            await recognizer.start()
-            guard self.session == session else {
-                await recognizer.cancel()
-                return
+            try await recognizer.start(language: settings.get(Settings.Dictation.language),
+                                       terms: terms, silence: silence, capture: capture) {
+                try self.audioSession.activateForDictation()
             }
-
-            // No suspension from here to handoff, so a cancel cannot slip in between.
-            try audioSession.activateForDictation()
-            try capture.start { samples in recognizer.append(samples) }
             self.recognizer = recognizer
-            pendingRecognizer = nil
             phase = .listening
             eventsTask = Task { [weak self] in
                 for await event in recognizer.events {
@@ -317,7 +260,7 @@ final class DictationController {
                 self?.finished(session: session)
             }
         } catch {
-            await pendingRecognizer?.cancel()
+            await recognizer.cancel()
             fail(error, session: session)
         }
     }
@@ -325,20 +268,11 @@ final class DictationController {
     private func handle(_ event: DictationRecognizer.Event, session: UUID) {
         guard self.session == session else { return }
         switch event {
-        case .speechStarted:
-            break
         case .partial(let text):
             partial = formatter.format(text)
-        case .phrase(let text, let isWholeUtterance):
+        case .phrase(let text):
             partial = ""
-            if isWholeUtterance {
-                apply(formatter.actions(for: text))
-            } else {
-                // A piece of a long utterance: commands only ever match a whole one.
-                let formatted = formatter.format(text)
-                apply(formatted.isEmpty ? [] : [.text(formatted)])
-            }
-        case .utteranceEnded:
+            apply(formatter.actions(for: text))
             if commitMode == .handsFree, handsFreeReturnPending, let target {
                 target.dictationSubmit()
             }
@@ -391,7 +325,6 @@ final class DictationController {
         partial = ""
         level = 0
         if isActive { phase = .idle }
-        releaseModels()
         if let submit = pendingInsert {
             pendingInsert = nil
             commitPreview(submit: submit)

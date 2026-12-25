@@ -1,4 +1,4 @@
-#if canImport(FluidAudio) && !CHINA_BUILD
+#if canImport(Speech) && !CHINA_BUILD
 //
 //  DictationVocabularyView.swift
 //  rootshell
@@ -12,7 +12,6 @@ struct DictationVocabularyView: View {
     @Setting(Settings.Dictation.vocabularyEnabled) private var enabled
     @Setting(Settings.Dictation.vocabulary) private var lines
     @State private var editing: Editing?
-    private var store: DictationModelStore { .shared }
 
     private struct Editing: Identifiable {
         let id = UUID()
@@ -30,10 +29,9 @@ struct DictationVocabularyView: View {
                     SettingDescribedToggle(Settings.Dictation.screenVocabulary, title: "Learn Words from Screen",
                                            description: "Adds identifiers visible in the terminal, like SettingsStore or main.swift, each time you start listening.")
                         .themedRow()
-                    modelRow
                 }
             } footer: {
-                Text("A small keyword model rechecks each finished phrase and swaps in these terms when the audio supports them. It adds a moment of processing per phrase.")
+                Text("These terms help Apple Speech recognize names and technical vocabulary.")
             }
 
             if enabled {
@@ -83,24 +81,6 @@ struct DictationVocabularyView: View {
         }
     }
 
-    @ViewBuilder
-    private var modelRow: some View {
-        switch store.state(.vocabulary) {
-        case .ready:
-            LabeledContent("Keyword Model", value: String(localized: "Downloaded"))
-                .themedRow()
-        case .downloading(let value):
-            LabeledContent("Keyword Model") { ProgressView(value: value).frame(width: 80) }
-                .themedRow()
-        case .failed(let message):
-            Button("Retry Keyword Model Download") { store.download(.vocabulary) }
-                .themedRow()
-                .help(message)
-        case .notDownloaded:
-            Button("Download Keyword Model (97 MB)") { store.download(.vocabulary) }
-                .themedRow()
-        }
-    }
 
     private func editor(_ item: Editing) -> some View {
         TermEditor(item: item) { term, aliases in

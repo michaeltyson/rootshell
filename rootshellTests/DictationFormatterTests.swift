@@ -123,6 +123,15 @@ final class DictationFormatterTests: XCTestCase {
 
     // MARK: - Vocabulary
 
+    func testSpokenAliasesPreferWholeLongestMatchWithoutCascading() {
+        let aliases = DictationVocabulary.Aliases([
+            .init(term: "kubectl", aliases: ["cube control"]),
+            .init(term: "box", aliases: ["cube"]),
+            .init(term: "other", aliases: ["kubectl"]),
+        ])
+        XCTAssertEqual(aliases?.applying(to: "Cube control, cube and cubes"), "kubectl, box and cubes")
+    }
+
     func testVocabularyParsing() {
         XCTAssertEqual(DictationVocabulary.parse("kubectl: cube control, cube cuddle"),
                        .init(term: "kubectl", aliases: ["cube control", "cube cuddle"]))
@@ -140,3 +149,26 @@ final class DictationFormatterTests: XCTestCase {
         XCTAssertFalse(terms.contains { $0.term == "parser" || $0.term == "error" })
     }
 }
+
+#if canImport(Speech) && !CHINA_BUILD
+final class LegacyDictationCleanupTests: XCTestCase {
+    func testRemovesOnlyRecognizedBundlesAndCanRunTwice() throws {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: directory) }
+        let root = directory.appending(path: "Models")
+        for path in [
+            "v2/JointDecision", "v2/Decoder", "v3/JointDecisionv3", "v3/Decoder",
+            "vad/silero-vad-unified-256ms-v6.2.1", "ctc/AudioEncoder", "ctc/MelSpectrogram",
+            "voice/SenseVoicePreprocessor", "other/Decoder",
+        ] {
+            try files.createDirectory(at: root.appending(path: path + ".mlmodelc"), withIntermediateDirectories: true)
+        }
+        try files.createSymbolicLink(at: root.appending(path: "link"), withDestinationURL: root.appending(path: "v2"))
+        XCTAssertEqual(try LegacyDictationCleanup.downloads(in: root).count, 5)
+        try LegacyDictationCleanup.removeDownloads(in: root)
+        try LegacyDictationCleanup.removeDownloads(in: root)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: root.path).sorted(), ["link", "other"])
+    }
+}
+#endif

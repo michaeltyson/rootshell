@@ -1,37 +1,70 @@
-#if canImport(FluidAudio) && !CHINA_BUILD
+#if canImport(Speech) && !CHINA_BUILD
 //
 //  DictationSettingsView.swift
 //  rootshell
 //
-//  On-device dictation: model, how text reaches the terminal, formatting,
+//  On-device dictation: language, how text reaches the terminal, formatting,
 //  agent prompt helpers, voice commands, and advanced recognition tuning.
 //
 
 import SwiftUI
+import Speech
 
 struct DictationSettingsView: View {
     @Setting(Settings.Dictation.enabled) private var enabled
-    @Setting(Settings.Dictation.model) private var model
+    @State private var hasLegacyDownloads = false
+    @State private var confirmCleanup = false
+    @State private var cleanupError: String?
+    @State private var locales: [String] = []
     @Setting(Settings.Dictation.language) private var language
     @Setting(Settings.Dictation.commitMode) private var commitMode
     @Setting(Settings.Dictation.formatting) private var formatting
     @Setting(Settings.Dictation.vocabularyEnabled) private var vocabularyEnabled
     @Setting(Settings.Dictation.autoStopSilence) private var autoStopSilence
-    @Setting(Settings.Dictation.pauseDuration) private var pauseDuration
-    @Setting(Settings.Dictation.speechThreshold) private var speechThreshold
-    @Setting(Settings.Dictation.keepLoadedMinutes) private var keepLoadedMinutes
-    @Setting(Settings.Dictation.encoderPrecision) private var precision
-    private var store: DictationModelStore { .shared }
 
     var body: some View {
         List {
-            enableSection
-            if enabled {
-                modelSection
+            if hasLegacyDownloads {
+                Section {
+                    Button("Delete Legacy Dictation Downloads", role: .destructive) {
+                        confirmCleanup = true
+                    }
+                    .confirmationDialog("Delete old dictation files?", isPresented: $confirmCleanup) {
+                        Button("Delete", role: .destructive) {
+                            Task {
+                                do {
+                                    try await Task.detached { try LegacyDictationCleanup.removeDownloads() }.value
+                                    hasLegacyDownloads = false
+                                } catch {
+                                    cleanupError = error.localizedDescription
+                                }
+                            }
+                        }
+                    } message: {
+                        Text("This removes the previous speech models. Apple Speech and your vocabulary are unaffected.")
+                    }
+                    if let cleanupError { Text(cleanupError).foregroundStyle(.red) }
+                } footer: {
+                    #if targetEnvironment(macCatalyst)
+                    Text("Other apps on this Mac may share these downloads.")
+                    #endif
+                }
+            }
+            if DictationSupport.isCompiled {
+                enableSection
+            } else {
+                Text("Apple Speech requires OS version 26 or later.")
+            }
+            if enabled && DictationSupport.isCompiled {
+                languageSection
+                #if targetEnvironment(macCatalyst) || os(visionOS)
                 commitSection
+                #endif
                 formattingSection
                 agentSection
+                #if targetEnvironment(macCatalyst) || os(visionOS)
                 commandsSection
+                #endif
                 vocabularySection
                 advancedSection
             }
@@ -39,7 +72,14 @@ struct DictationSettingsView: View {
         .themedList()
         .navigationTitle("Dictation")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { store.refresh() }
+        .task {
+            hasLegacyDownloads = await Task.detached {
+                (try? LegacyDictationCleanup.downloads().isEmpty) == false
+            }.value
+            if #available(iOS 26, macCatalyst 26, visionOS 26, *) {
+                locales = await SpeechTranscriber.supportedLocales.map(\.identifier).sorted()
+            }
+        }
     }
 
     // MARK: - Sections
@@ -54,64 +94,40 @@ struct DictationSettingsView: View {
     }
 
     private var enableFooter: String {
+        let service = "Apple Speech"
         let chord = KeybindManager.shared.sequence(for: .toggle_dictation)?.symbolDescription
         #if targetEnvironment(macCatalyst)
         if let chord {
-            return String(localized: "Speech is recognized by \(model.displayName) on this Mac; audio never leaves it. Press \(chord) or choose Shell › Dictation.")
+            return String(localized: "Speech is recognized by \(service) on this Mac; audio never leaves it. Press \(chord) or choose Shell › Dictation.")
         }
-        return String(localized: "Speech is recognized by \(model.displayName) on this Mac; audio never leaves it. Choose Shell › Dictation to start.")
+        return String(localized: "Speech is recognized by \(service) on this Mac; audio never leaves it. Choose Shell › Dictation to start.")
         #elseif os(visionOS)
         if let chord {
-            return String(localized: "\(model.displayName) recognizes speech locally. Audio never leaves this device. Tap the Dictation mic in the toolbar, choose Dictation from the terminal context menu, or press \(chord) on a hardware keyboard.")
+            return String(localized: "\(service) recognizes speech locally. Audio never leaves this device. Tap the Dictation mic in the toolbar, choose Dictation from the terminal context menu, or press \(chord) on a hardware keyboard.")
         }
-        return String(localized: "\(model.displayName) recognizes speech locally. Audio never leaves this device. Tap the Dictation mic in the toolbar or choose Dictation from the terminal context menu.")
+        return String(localized: "\(service) recognizes speech locally. Audio never leaves this device. Tap the Dictation mic in the toolbar or choose Dictation from the terminal context menu.")
         #else
         if let chord {
-            return String(localized: "Speech is recognized by \(model.displayName) on this device; audio never leaves it. Swipe left on the terminal keyboard, add the Dictation toolbar key, or press \(chord) on a hardware keyboard.")
+            return String(localized: "Speech is recognized by \(service) on this device; audio never leaves it. Tap the Dictation toolbar key or press \(chord) on a hardware keyboard.")
         }
-        return String(localized: "Speech is recognized by \(model.displayName) on this device; audio never leaves it. Swipe left on the terminal keyboard or add the Dictation toolbar key.")
+        return String(localized: "Speech is recognized by \(service) on this device; audio never leaves it. Tap the Dictation toolbar key to edit above the keyboard. Hold the up arrow to insert and press Return.")
         #endif
     }
 
-    private var modelSection: some View {
+    private var languageSection: some View {
         Section {
-            NavigationLink {
-                DictationModelsView()
-                    .settingsCloseItem()
-            } label: {
-                LabeledContent {
-                    Text(modelStatus)
-                } label: {
-                    Text("Speech Model").settingRow(Settings.Dictation.model)
+            Picker("Dictation Language", selection: $language) {
+                Text("System Language").tag("")
+                if !language.isEmpty && !locales.contains(language) {
+                    Text(Locale.current.localizedString(forIdentifier: language) ?? language).tag(language)
+                }
+                ForEach(locales, id: \.self) { id in
+                    Text(Locale.current.localizedString(forIdentifier: id) ?? id).tag(id)
                 }
             }
             .themedRow()
-            .settingContextMenu(Settings.Dictation.model)
-
-            Picker(selection: $language) {
-                Text("Automatic").tag("")
-                ForEach(DictationLanguages.codes.sorted { DictationLanguages.name($0) < DictationLanguages.name($1) },
-                        id: \.self) { code in
-                    Text(DictationLanguages.name(code)).tag(code)
-                }
-            } label: {
-                Text("Language").settingRow(Settings.Dictation.language)
-            }
-            .onChange(of: language) { _, code in model = model.model(for: code) }
-            .themedRow()
-        } header: {
-            SettingGroupHeader("Recognition", group: .dictation)
         } footer: {
-            Text("Automatic works for most speakers. Choosing a language keeps short phrases from drifting into another alphabet. Chinese, Cantonese, Japanese and Korean switch to SenseVoice.")
-        }
-    }
-
-    private var modelStatus: String {
-        switch store.state(.speech(model)) {
-        case .ready: return String(localized: "\(model.displayName) · Ready")
-        case .downloading(let value): return String(localized: "\(model.displayName) · \(value.formatted(.percent.precision(.fractionLength(0))))")
-        case .failed: return String(localized: "\(model.displayName) · Failed")
-        case .notDownloaded: return String(localized: "\(model.displayName) · Not Downloaded")
+            Text("Apple Speech downloads language files on first use and transcribes on this device.")
         }
     }
 
@@ -204,11 +220,7 @@ struct DictationSettingsView: View {
             }
             .themedRow()
         } footer: {
-            if model.supportsVocabularyBoost {
-                Text("Teach dictation words it would otherwise mishear, like kubectl, hostnames, and identifiers on screen.")
-            } else {
-                Text("Vocabulary Boost works with Parakeet models only.")
-            }
+            Text("Teach dictation words it would otherwise mishear, like kubectl, hostnames, and identifiers on screen.")
         }
     }
 
@@ -224,62 +236,6 @@ struct DictationSettingsView: View {
             }
             .themedRow()
 
-            VStack(alignment: .leading, spacing: 4) {
-                LabeledContent {
-                    Text(Duration.milliseconds(Int(pauseDuration * 1000))
-                        .formatted(.units(allowed: [.seconds, .milliseconds], width: .abbreviated)))
-                } label: {
-                    Text("Phrase Pause").settingRow(Settings.Dictation.pauseDuration)
-                }
-                Slider(value: $pauseDuration, in: 0.4...2.0, step: 0.1)
-            }
-            .themedRow()
-
-            VStack(alignment: .leading, spacing: 4) {
-                LabeledContent {
-                    Text(speechThreshold.formatted(.number.precision(.fractionLength(2))))
-                } label: {
-                    Text("Speech Detection Threshold").settingRow(Settings.Dictation.speechThreshold)
-                }
-                Slider(value: $speechThreshold, in: 0.3...0.9, step: 0.05)
-            }
-            .themedRow()
-
-            if model.usesNumberNormalizer {
-                SettingToggle(Settings.Dictation.numberNormalization, title: "Write Numbers as Digits")
-                    .themedRow()
-            } else {
-                SettingDescribedToggle(Settings.Dictation.numberNormalization, isOn: .constant(true),
-                                       title: "Write Numbers as Digits",
-                                       description: "SenseVoice always writes numbers as digits.")
-                    .disabled(true)
-                    .themedRow()
-            }
-
-            Picker(selection: $keepLoadedMinutes) {
-                Text("Unload Right Away").tag(0)
-                ForEach([1, 5, 15, 60], id: \.self) { minutes in
-                    Text(Duration.seconds(minutes * 60).formatted(.units(allowed: [.minutes, .hours], width: .wide))).tag(minutes)
-                }
-            } label: {
-                Text("Keep Model Loaded").settingRow(Settings.Dictation.keepLoadedMinutes)
-            }
-            .themedRow()
-
-            if model == .parakeetV3 {
-                Picker(selection: $precision) {
-                    Text("Standard (int8)").tag(DictationEncoderPrecision.int8)
-                    Text("Compact (int4)").tag(DictationEncoderPrecision.int4)
-                } label: {
-                    Text("Encoder Precision").settingRow(Settings.Dictation.encoderPrecision)
-                }
-                .themedRow()
-                .onChange(of: precision) { _, _ in store.refresh() }
-            }
-        } header: {
-            SettingGroupHeader("Advanced", group: .dictation)
-        } footer: {
-            Text("A longer phrase pause keeps sentences together. Raise the detection threshold in noisy places, lower it if quiet speech is missed. A loaded model answers instantly but holds memory; Compact precision downloads less at a small accuracy cost.")
         }
     }
 }

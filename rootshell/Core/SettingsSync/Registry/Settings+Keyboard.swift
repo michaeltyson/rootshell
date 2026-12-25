@@ -48,7 +48,7 @@ nonisolated extension Settings {
             "terminalTouchKeyboardLetterPrediction", default: true, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-letter-prediction", title: String(localized: "Letter Prediction"))
         static let touchHaptics = SettingKey(
-            "terminalTouchKeyboardHaptics", default: false, group: .keyboard, policy: .localByDefault,
+            "terminalTouchKeyboardHaptics", default: true, group: .keyboard, policy: .localByDefault,
             configKey: "terminal-touch-keyboard-haptics", title: String(localized: "Terminal Keyboard Haptics"))
         static let touchCharacterPreview = SettingKey(
             "terminalTouchKeyboardCharacterPreview", default: true, group: .keyboard, policy: .localByDefault,

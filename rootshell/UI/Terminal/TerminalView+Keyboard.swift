@@ -2597,11 +2597,10 @@ extension Ghostty.TerminalView {
         NotificationCenter.default.post(name: .toggleVoiceAgent, object: self)
     }
 
-    /// The terminal keyboard's Dictation page when it is showing, else the HUD.
+    /// Show dictation for the current terminal.
     @objc func menuToggleDictation(_ sender: Any?) {
         noteModTapCommand(sender as? UIKeyCommand)
         guard DictationSupport.isEnabled else { return }
-        if keyboardAccessoryController?.openTouchKeyboardDictation() == true { return }
         NotificationCenter.default.post(name: .toggleDictation, object: self)
     }
 

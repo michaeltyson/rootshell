@@ -44,14 +44,14 @@ protocol TerminalTouchKeyboardHost: AnyObject {
     func touchKeyboardSend(_ key: String, modifiers: KeyModifiers, shifted: Character?)
     func touchKeyboardAccept(_ text: String, context: TerminalTouchKeyboardModel.SuggestionContext)
     func touchKeyboardInvalidateSuggestions()
-    #if canImport(FluidAudio) && !CHINA_BUILD
-    /// Where the Dictation page delivers. A text field's lasts only while it has focus.
+    #if canImport(Speech) && !CHINA_BUILD
+    /// Where the dictation composer delivers. A text field's lasts only while it has focus.
     var touchKeyboardDictationTarget: DictationTarget? { get }
     #endif
 }
 
 extension TerminalTouchKeyboardHost {
-    #if canImport(FluidAudio) && !CHINA_BUILD
+    #if canImport(Speech) && !CHINA_BUILD
     var touchKeyboardDictationTarget: DictationTarget? { self as? DictationTarget }
     #endif
     var touchKeyboardThemeColors: ThemeManager.ThemeInfo.ThemeColors? { nil }
@@ -324,7 +324,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     weak var host: TerminalTouchKeyboardHost? {
         didSet {
             updateAppearance()
-            if toolPage == .dictation { configureDictationPane() }
             hostInputDidChange()
         }
     }
@@ -637,26 +636,12 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var preset = Model.Preset.shell
     private var toolPage = Model.ToolPage.typing
     private var drawerOpen: Bool { toolPage != .typing }
-    #if canImport(FluidAudio) && !CHINA_BUILD
-    /// Created on first visit so the speech stack stays untouched until used.
-    private var loadedDictationPane: TerminalDictationPaneView?
-    private var dictationPane: TerminalDictationPaneView {
-        if let pane = loadedDictationPane { return pane }
-        let pane = TerminalDictationPaneView()
-        pane.onFeedback = { [weak self] in self?.feedback() }
-        pane.isHidden = true
-        addSubview(pane)
-        loadedDictationPane = pane
-        return pane
-    }
-    #endif
-    private var dictationEnabled = DictationSupport.isEnabled
     private var toolPages: [Model.ToolPage] {
-        let pages = Model.ToolPage.pages(dictation: dictationEnabled)
+        let pages = Model.ToolPage.allCases
         switch textFieldMode {
         case .off: return pages
         case .toolbar: return pages.filter { $0 != .shortcuts }
-        case .keysOnly: return pages.filter { $0 == .typing || $0 == .dictation }
+        case .keysOnly: return [.typing]
         case .toolbarCarried: return pages
         }
     }
@@ -739,6 +724,11 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private var controls: [TerminalTouchKeycap] = []
     private let background = UIView()
     private let floatingGlass = UIVisualEffectView()
+    var toolbarFrameInScreen: CGRect? {
+        guard let window, !isHidden, !isFloating, !controlGlass.isHidden, !controlGlass.bounds.isEmpty else { return nil }
+        return controlGlass.convert(controlGlass.bounds, to: window.screen.coordinateSpace)
+    }
+
     private let controlGlass = UIVisualEffectView()
     private var toolbarSectionPlates: [UIVisualEffectView] = []
     /// How the toolbar plate was last dressed, for plates made later.
@@ -861,6 +851,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         var consumed = false
         var trackpad = false
         var accent = false
+        var joystickPress = ToolbarJoystickPress()
         var direction: String?
         var began: TimeInterval = 0
         /// Began during fast typing, when merged touches are likely.
@@ -973,7 +964,7 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     /// Ordinary text fields drop the Shortcuts page; keys-only also drops the
-    /// toolbar, its drawers, and every page but Dictation. `toolbarCarried` hides
+    /// toolbar, its drawers, and all tool pages. `toolbarCarried` hides
     /// the toolbar row, which the Glass Bar shows above the keys, but keeps every page.
     enum TextFieldMode { case off, toolbar, keysOnly, toolbarCarried }
     var textFieldMode: TextFieldMode {
@@ -981,9 +972,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             guard oldValue != textFieldMode else { return }
             cancelInteraction(preservingModifiers: preservesModifiersForModeChange)
             if !toolPages.contains(toolPage) {
-                #if canImport(FluidAudio) && !CHINA_BUILD
-                if toolPage == .dictation { loadedDictationPane?.paneWillHide() }
-                #endif
                 toolPage = .typing
             }
             controlGlass.isHidden = hidesToolbar
@@ -1372,17 +1360,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             lastSuggestionContext = nil
             host?.touchKeyboardInvalidateSuggestions()
             updateSuggestions()
-        }
-        let dictation = DictationSupport.isEnabled
-        if dictationEnabled != dictation {
-            dictationEnabled = dictation
-            if !dictation && toolPage == .dictation {
-                #if canImport(FluidAudio) && !CHINA_BUILD
-                loadedDictationPane?.paneWillHide()
-                #endif
-                toolPage = .typing
-            }
-            rebuildPageIndicatorDots()
         }
         hapticsEnabled = SettingsStore.shared.value(Settings.Keyboard.touchHaptics)
         clickSoundEnabled = SettingsStore.shared.value(Settings.Keyboard.touchClickSound)
@@ -2092,16 +2069,8 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 styleDot(dot, center: CGPoint(x: x, y: 45), current: index == currentPage)
             }
         }
-        drawer.isHidden = isToolbarOnly || !drawerOpen || toolPage == .dictation
+        drawer.isHidden = isToolbarOnly || !drawerOpen
         presets.isHidden = isToolbarOnly || toolPage != .shortcuts
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        if toolPage == .dictation && !isToolbarOnly {
-            dictationPane.isHidden = false
-            dictationPane.frame = CGRect(x: leading + 5, y: y, width: max(0, width - 10), height: max(0, contentHeight))
-        } else {
-            loadedDictationPane?.isHidden = true
-        }
-        #endif
         if drawerOpen {
             if toolPage == .shortcuts {
                 // Split, the picker stays left of the fold.
@@ -2217,9 +2186,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         didSet {
             guard oldValue != isHidden else { return }
             updateBackgroundEffect()
-            #if canImport(FluidAudio) && !CHINA_BUILD
-            if isHidden { loadedDictationPane?.paneWillHide() }
-            #endif
         }
     }
 
@@ -2441,9 +2407,13 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
                 if direction != contact.direction {
                     contact.task?.cancel()
                     contact.direction = direction
+                    let immediate = contact.joystickPress.begin(
+                        direction: direction, atBottom: contact.interactionMode != .accessory)
                     if let direction {
                         contact.consumed = true
-                        contact.task = startJoystickArrow(direction) { [weak contact] in contact?.direction == direction }
+                        contact.task = startJoystickArrow(direction, deferredContact: immediate ? nil : contact) {
+                            [weak contact] in contact?.direction == direction
+                        }
                     }
                 }
                 continue
@@ -2515,12 +2485,15 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     }
 
     /// Sends `direction` now, then repeats it while `holds` stays true.
-    private func startJoystickArrow(_ direction: String, holds: @escaping @MainActor () -> Bool) -> Task<Void, Never> {
-        keyPressed(direction, modifiers: [])
+    private func startJoystickArrow(_ direction: String, deferredContact: Contact? = nil, holds: @escaping @MainActor () -> Bool) -> Task<Void, Never> {
+        if deferredContact == nil { keyPressed(direction, modifiers: []) }
         let timing = KeyRepeatTiming.touchKeyboardJoystick
-        return Task { @MainActor [weak self] in
+        let delay = deferredContact == nil ? timing.delay : max(0.2, timing.delay)
+        return Task { @MainActor [weak self, weak deferredContact] in
             guard timing.isEnabled else { return }
-            try? await Task.sleep(for: .seconds(timing.delay))
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, holds() else { return }
+            _ = deferredContact?.joystickPress.finish(cancelled: false)
             while !Task.isCancelled, let self, holds(), self.canSend {
                 self.keyPressed(direction, modifiers: [])
                 try? await Task.sleep(for: .seconds(timing.interval))
@@ -2634,6 +2607,9 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
             }
             if let contact = contacts[ObjectIdentifier(touch)], !validateToolbarContact(contact, touch: touch) { continue }
             guard let contact = contacts.removeValue(forKey: ObjectIdentifier(touch)) else { continue }
+            if contact.joystickPress.finish(cancelled: cancelled) {
+                keyPressed("\u{1b}[A", modifiers: [])
+            }
             if !cancelled { lastRelease = (touch.location(in: self), touch.timestamp) }
             contact.task?.cancel()
             contact.current?.pressed = false
@@ -3028,9 +3004,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     private func showPage(_ page: Model.ToolPage) {
         guard !isToolbarOnly, page != toolPage else { return }
         cancelInteraction(preservingModifiers: true)
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        if toolPage == .dictation { loadedDictationPane?.paneWillHide() }
-        #endif
         toolPage = page
         drawer.contentOffset = .zero
         rebuildDrawer()
@@ -3091,48 +3064,16 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         setNeedsLayout()
     }
 
-    private func configureDictationPane() {
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        let pane = dictationPane
-        pane.target = host?.touchKeyboardDictationTarget
-        pane.agentHint = preset == .agent
-        pane.configure(style: keyboardStyle, palette: keycapPalette, ink: palette?.toolbarInk ?? .label)
-        bringSubviewToFront(pageIndicator)
-        #endif
-    }
-
-    /// The host's dictation target was replaced: end this pane's session, then
-    /// point a showing page at the new target.
-    func dictationTargetDidChange() {
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        loadedDictationPane?.paneWillHide()
-        if toolPage == .dictation { configureDictationPane() }
-        #endif
-    }
-
-    /// Opens the Dictation page and starts listening, or stops if already
-    /// listening there. False when only the toolbar is showing.
-    @discardableResult
-    func beginDictation() -> Bool {
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        guard dictationEnabled, !isToolbarOnly else { return false }
-        if toolPage == .dictation, DictationController.shared.isActive {
-            DictationController.shared.stop()
-            return true
-        }
-        showPage(.dictation)
-        dictationPane.startListening()
-        return true
-        #else
-        return false
-        #endif
-    }
-
-    /// The toolbar mic key; toolbar-only mode falls back to the HUD.
     private func beginDictationFromToolbar() {
-        // The HUD fallback dictates into a terminal, never a text field.
-        guard !beginDictation(), textFieldMode == .off else { return }
-        NotificationCenter.default.post(name: .toggleDictation, object: host)
+        #if canImport(Speech) && !CHINA_BUILD
+        if self === TextFieldTouchKeyboard.shared.draftKeyboard {
+            DictationComposer.toggleDraftMic()
+            return
+        }
+        guard DictationSupport.isEnabled, let target = host?.touchKeyboardDictationTarget,
+              let appWindow = (target as? UIView)?.window ?? window?.windowScene?.keyWindow else { return }
+        DictationComposer.toggle(in: appWindow, target: target, agentHint: preset == .agent, sourceKeyboard: self)
+        #endif
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -3146,11 +3087,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         // keep their own gestures. Only the key surface changes pages.
         guard point.y >= contentTop + toolbarHeight, point.y < bounds.height - bottomInset,
               touch.view !== presets, touch.view?.isDescendant(of: presets) != true else { return false }
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        // A held mic is push-to-talk; sliding off it must not change pages.
-        if let pane = loadedDictationPane, !pane.isHidden, touch.view is UIControl,
-           touch.view?.isDescendant(of: pane) == true { return false }
-        #endif
         // A stroke that starts mid-word is typing, never a page change.
         guard touch.timestamp - lastTextDown >= Model.typingBurst else { return false }
         // A page key's stroke is a slide onto the next page's keys.
@@ -3189,9 +3125,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
     @objc private func changePreset() {
         guard Model.Preset.allCases.indices.contains(presets.selectedSegmentIndex) else { return }
         preset = Model.Preset.allCases[presets.selectedSegmentIndex]
-        #if canImport(FluidAudio) && !CHINA_BUILD
-        loadedDictationPane?.agentHint = preset == .agent
-        #endif
         drawer.contentOffset = .zero
         rebuildDrawer()
     }
@@ -3431,7 +3364,6 @@ final class TerminalTouchKeyboardView: UIView, KeyboardButtonDelegate, UIGesture
         drawerColumns = toolPage == .symbols ? 8 : 4
         switch toolPage {
         case .typing: break
-        case .dictation: configureDictationPane()
         case .symbols:
             for char in "`~^_\\|[]{}<>/=-\"';:()@$%&*+?!#" {
                 let text = String(char)

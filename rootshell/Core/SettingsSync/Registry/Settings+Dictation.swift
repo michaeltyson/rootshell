@@ -2,26 +2,20 @@
 //  Settings+Dictation.swift
 //  rootshell
 //
-//  On-device dictation (FluidAudio Parakeet and SenseVoice) keys. Registered in every build;
-//  the feature itself is compiled out of China builds.
-//
 
 import Foundation
 
-/// On-device dictation needs FluidAudio, which is not linked into China builds.
 nonisolated enum DictationSupport {
-    #if canImport(FluidAudio) && !CHINA_BUILD
-    static let isCompiled = true
+    #if canImport(Speech) && !CHINA_BUILD
+    static var isCompiled: Bool {
+        if #available(iOS 26, macCatalyst 26, visionOS 26, *) { return true }
+        return false
+    }
     #else
     static let isCompiled = false
     #endif
 
     static var isEnabled: Bool { isCompiled && SettingsStore.shared.value(Settings.Dictation.enabled) }
-}
-
-/// Speech models offered for dictation: Parakeet for European languages, SenseVoice for CJK.
-nonisolated enum DictationModel: String, CaseIterable, Sendable {
-    case parakeetV3, parakeetUltra, parakeetRedux, parakeetV2English, senseVoice
 }
 
 /// How recognized speech reaches the terminal.
@@ -46,24 +40,14 @@ nonisolated enum DictationFormatting: String, CaseIterable, Sendable {
     case agent
 }
 
-nonisolated enum DictationEncoderPrecision: String, CaseIterable, Sendable {
-    case int8, int4
-}
-
-extension DictationModel: SettingValue {}
 extension DictationCommitMode: SettingValue {}
 extension DictationFormatting: SettingValue {}
-extension DictationEncoderPrecision: SettingValue {}
 
 nonisolated extension Settings {
     enum Dictation {
         static let enabled = SettingKey(
             "dictationEnabled", default: true, group: .dictation, policy: .localByDefault,
             configKey: "dictation", title: String(localized: "Dictation", comment: "Setting title"))
-        static let model = SettingKey(
-            "dictationModel", default: DictationModel.parakeetV3, group: .dictation, policy: .localByDefault,
-            configKey: "dictation-model", title: String(localized: "Speech Model", comment: "Setting title"))
-        /// ISO 639-1 code, or empty for automatic.
         static let language = SettingKey(
             "dictationLanguage", default: "", group: .dictation,
             configKey: "dictation-language", title: String(localized: "Dictation Language", comment: "Setting title"))
@@ -85,20 +69,10 @@ nonisolated extension Settings {
         static let spokenCode = SettingKey(
             "dictationSpokenCode", default: true, group: .dictation,
             configKey: "dictation-spoken-code", title: String(localized: "Spoken Code Idioms", comment: "Setting title"))
-        static let numberNormalization = SettingKey(
-            "dictationNumberNormalization", default: true, group: .dictation,
-            configKey: "dictation-number-normalization", title: String(localized: "Write Numbers as Digits", comment: "Setting title"))
         /// Seconds of silence that end listening; 0 keeps listening.
         static let autoStopSilence = SettingKey(
             "dictationAutoStopSilence", default: 4.0, group: .dictation,
             configKey: "dictation-auto-stop-silence", range: 0...600, title: String(localized: "Stop After Silence", comment: "Setting title"))
-        /// Silence that closes a phrase.
-        static let pauseDuration = SettingKey(
-            "dictationPauseDuration", default: 0.8, group: .dictation,
-            configKey: "dictation-pause-duration", range: 0.1...10, title: String(localized: "Phrase Pause", comment: "Setting title"))
-        static let speechThreshold = SettingKey(
-            "dictationSpeechThreshold", default: 0.6, group: .dictation,
-            configKey: "dictation-speech-threshold", range: 0...1, title: String(localized: "Speech Detection Threshold", comment: "Setting title"))
         static let vocabularyEnabled = SettingKey(
             "dictationVocabularyEnabled", default: false, group: .dictation,
             configKey: "dictation-vocabulary-boost", title: String(localized: "Vocabulary Boost", comment: "Setting title"))
@@ -109,24 +83,17 @@ nonisolated extension Settings {
         static let screenVocabulary = SettingKey(
             "dictationScreenVocabulary", default: true, group: .dictation,
             configKey: "dictation-screen-vocabulary", title: String(localized: "Learn Words from Screen", comment: "Setting title"))
-        static let encoderPrecision = SettingKey(
-            "dictationEncoderPrecision", default: DictationEncoderPrecision.int8, group: .dictation,
-            policy: .deviceOnly, title: String(localized: "Encoder Precision", comment: "Setting title"))
-        static let keepLoadedMinutes = SettingKey(
-            "dictationKeepLoadedMinutes", default: 5, group: .dictation, policy: .deviceOnly,
-            title: String(localized: "Keep Model Loaded", comment: "Setting title"))
 
         static let all: [AnySettingDefinition] = [
-            enabled.erased, model.erased, language.erased, commitMode.erased, formatting.erased,
+            enabled.erased, language.erased, commitMode.erased, formatting.erased,
             voiceCommands.erased, quickReplies.erased, removeFillers.erased, spokenCode.erased,
-            numberNormalization.erased, autoStopSilence.erased, pauseDuration.erased,
-            speechThreshold.erased, vocabularyEnabled.erased, vocabulary.erased, screenVocabulary.erased,
-            encoderPrecision.erased, keepLoadedMinutes.erased,
+            autoStopSilence.erased,
+            vocabularyEnabled.erased, vocabulary.erased, screenVocabulary.erased,
         ]
     }
 }
 
-/// Seed terms for vocabulary boosting: words Parakeet commonly mishears in a terminal.
+/// Seed terms for vocabulary boosting: words dictation commonly mishears in a terminal.
 nonisolated enum DictationVocabularyDefaults {
     static let terms: [String] = [
         "kubectl: cube control, cube cuddle, cube CTL",

@@ -286,11 +286,12 @@ extension Ghostty {
         /// honors this flag at fire time, so stale retries from a prior toggle
         /// cycle can never land first responder in the wrong place.
         private var sceneOverlayOwnsKeyboard = false
+        private weak var dictationEditor: UIView?
         private weak var paneZoomKeyboardOwner: AnyObject?
         weak var revealedGatewayModel: TabsModel?
         private(set) var waitingForGatewayReveal = false
         var overlayOwnsKeyboard: Bool {
-            sceneOverlayOwnsKeyboard || paneZoomKeyboardOwner != nil || waitingForGatewayReveal
+            sceneOverlayOwnsKeyboard || paneZoomKeyboardOwner != nil || dictationEditor != nil || waitingForGatewayReveal
         }
 
         /// A restored gateway can have logical focus before its controller
@@ -2943,6 +2944,26 @@ extension Ghostty {
             let wasOwned = overlayOwnsKeyboard
             paneZoomKeyboardOwner = nil
             updateOverlayKeyboardOwnership(wasOwned: wasOwned, restoreFocus: restoreFocus)
+        }
+
+        func setDictationEditor(_ editor: UIView?) {
+            let wasOwned = overlayOwnsKeyboard
+            dictationEditor = editor
+            // The composer is another UIKit responder. Let UIKit transfer
+            // focus directly, keeping the keyboard on screen between inputs.
+            if editor != nil {
+                if !wasOwned && isFirstResponder {
+                    overlayLatchedToolbarReserve =
+                        keyboardAccessoryController?.reservedKeyboardToolbarHeightAtBottom ?? 0
+                }
+                return
+            }
+            guard wasOwned, !overlayOwnsKeyboard else { return }
+            if isLogicallyFocused, windowIsActiveForFocus(), becomeFirstResponder() {
+                clearOverlayLatchedToolbarReserve()
+            } else {
+                updateOverlayKeyboardOwnership(wasOwned: wasOwned)
+            }
         }
 
         private func updateOverlayKeyboardOwnership(wasOwned: Bool, restoreFocus: Bool = true) {

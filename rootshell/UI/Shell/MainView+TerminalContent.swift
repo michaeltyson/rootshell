@@ -300,7 +300,7 @@ extension MainView {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            #if canImport(FluidAudio) && !CHINA_BUILD
+            #if canImport(Speech) && !CHINA_BUILD
             if showDictationHUD {
                 DictationHUD(isPresented: $showDictationHUD) { dictationTarget }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

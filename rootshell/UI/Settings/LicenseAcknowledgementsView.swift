@@ -101,25 +101,6 @@ struct LicenseAcknowledgementsView: View {
                 }
             }
 
-            #if canImport(FluidAudio) && !CHINA_BUILD
-            Section("Speech Recognition") {
-                ForEach(speechLicenses) { entry in
-                    LicenseRow(entry: entry)
-                        .themedRow()
-                }
-            }
-
-            Section {
-                ForEach(speechModelLicenses) { entry in
-                    LicenseRow(entry: entry)
-                        .themedRow()
-                }
-            } header: {
-                Text("Speech Models")
-            } footer: {
-                Text("Downloaded on demand when you turn on dictation, not included in the app.")
-            }
-            #endif
 
             Section("Logo Artwork") {
                 ForEach(logoLicenses) { entry in
@@ -374,81 +355,6 @@ struct LicenseAcknowledgementsView: View {
         return entries
     }
 
-    /// The dictation-only FluidAudio fork and its native text-normalization dependency.
-    /// TTS/G2P and diarization dependencies are excluded by the fork's package manifests.
-    private var speechLicenses: [LicenseEntry] {
-        [
-            LicenseEntry(
-                name: "FluidAudio",
-                licenseType: "Apache 2.0",
-                copyright: "Copyright (c) FluidInference",
-                repositoryURL: "https://github.com/kitknox/fluidaudio-rootshell",
-                licenseText: apache2LicenseText
-            ),
-            LicenseEntry(
-                name: "text-processing-rs",
-                licenseType: "Apache 2.0",
-                copyright: "Copyright (c) FluidInference. Grammars derived from NVIDIA NeMo Text Processing, Copyright (c) NVIDIA CORPORATION & AFFILIATES.",
-                repositoryURL: "https://github.com/FluidInference/text-processing-rs",
-                licenseText: apache2LicenseText + "\n\n" + nemoTextProcessingNoticeText
-            ),
-            LicenseEntry(
-                name: "NVIDIA NeMo Text Processing",
-                licenseType: "Apache 2.0",
-                copyright: "Copyright (c) NVIDIA CORPORATION & AFFILIATES.",
-                repositoryURL: "https://github.com/NVIDIA/NeMo-text-processing",
-                licenseText: apache2LicenseText
-            ),
-            LicenseEntry(
-                name: "rustfst",
-                licenseType: "MIT / Apache 2.0",
-                copyright: "Copyright (c) Alexandre Caulier and the rustfst contributors",
-                repositoryURL: "https://github.com/Garvys/rustfst",
-                licenseText: mitApache2LicenseText
-            ),
-            LicenseEntry(
-                name: "flate2",
-                licenseType: "MIT / Apache 2.0",
-                copyright: "Copyright (c) Alex Crichton and the flate2 contributors",
-                repositoryURL: "https://github.com/rust-lang/flate2-rs",
-                licenseText: mitApache2LicenseText
-            ),
-        ]
-    }
-
-    /// Models fetched from Hugging Face at runtime; attribution per their licenses.
-    private var speechModelLicenses: [LicenseEntry] {
-        [
-            LicenseEntry(
-                name: "NVIDIA Parakeet TDT 0.6B v3 and v2, Parakeet TDT-CTC 110M",
-                licenseType: "CC BY 4.0",
-                copyright: "Copyright (c) NVIDIA Corporation. Converted to Core ML by FluidInference.",
-                repositoryURL: "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3",
-                licenseText: ccBy4LicenseText
-            ),
-            LicenseEntry(
-                name: "Parakeet Ultra and Parakeet Redux",
-                licenseType: "CC BY 4.0",
-                copyright: "By moondream, derived from NVIDIA Parakeet TDT 0.6B v3. Converted to Core ML by FluidInference.",
-                repositoryURL: "https://huggingface.co/moondream/parakeet-ultra",
-                licenseText: ccBy4LicenseText
-            ),
-            LicenseEntry(
-                name: "SenseVoiceSmall",
-                licenseType: "FunASR Model License 1.1",
-                copyright: "Copyright (C) 2023-2028 Alibaba Group. FunAudioLLM SenseVoiceSmall, converted to Core ML by FluidInference.",
-                repositoryURL: "https://huggingface.co/FunAudioLLM/SenseVoiceSmall",
-                licenseText: funASRModelLicenseText
-            ),
-            LicenseEntry(
-                name: "Silero VAD",
-                licenseType: "MIT",
-                copyright: "Copyright (c) 2020-present Silero Team. Converted to Core ML by FluidInference.",
-                repositoryURL: "https://github.com/snakers4/silero-vad",
-                licenseText: mitLicenseText
-            ),
-        ]
-    }
 
     private var logoLicenses: [LicenseEntry] {
         [
@@ -969,28 +875,6 @@ struct LicenseAcknowledgementsView: View {
 
         You should have received a copy of the GNU General Public License \
         along with this library; if not, see <https://www.gnu.org/licenses/>.
-        """
-    }
-
-    private var ccBy4LicenseText: String {
-        """
-        This work is licensed under the Creative Commons Attribution 4.0 \
-        International License. To view a copy of this license, visit \
-        https://creativecommons.org/licenses/by/4.0/
-
-        Changes: the original checkpoints were converted to Core ML and \
-        quantized by FluidInference (https://huggingface.co/FluidInference). \
-        Rootshell uses them unmodified.
-        """
-    }
-
-    private var nemoTextProcessingNoticeText: String {
-        """
-        The NemoTextProcessing framework statically links rustfst and flate2 \
-        (MIT OR Apache-2.0) and their permissively licensed dependencies, \
-        including nom, miniz_oxide, bitflags and anyhow (MIT and/or Apache-2.0). \
-        Compiled grammars are derived from NVIDIA NeMo Text Processing \
-        (Apache-2.0, Copyright (c) NVIDIA CORPORATION & AFFILIATES).
         """
     }
 

@@ -445,9 +445,7 @@ struct TerminalTouchKeyboardSettingsView: View {
         Section {
             KeyboardTipRow(
                 symbol: "hand.draw", title: "Switch pages",
-                detail: DictationSupport.isEnabled
-                    ? "Swipe left or right across the keys for Dictation, Symbols, Navigation, and Shortcuts."
-                    : "Swipe left or right across the keys for Symbols, Navigation, and Shortcuts."
+                detail: "Swipe left or right across the keys for Symbols, Navigation, and Shortcuts."
             )
             .themedRow()
             KeyboardTipRow(

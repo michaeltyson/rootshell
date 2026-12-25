@@ -103,7 +103,7 @@ struct SettingsTerminalSection: View {
 
     @ViewBuilder
     private var dictationRow: some View {
-        #if canImport(FluidAudio) && !CHINA_BUILD
+        #if canImport(Speech) && !CHINA_BUILD
         NavigationLink(value: SettingsSearchDestination.dictation) {
             SettingsHubLabel(icon: "mic", title: Text("Dictation"), pin: SettingPinTag(group: .dictation),
                              value: .settingsOnOff(dictationEnabled))

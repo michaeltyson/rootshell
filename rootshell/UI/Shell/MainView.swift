@@ -361,7 +361,7 @@ struct MainView: View {
     @State var pendingHTTPCaptureOpen = false
     #endif
 
-    /// Dictation HUD, used where the terminal keyboard's Dictation page is not showing.
+    /// Floating dictation panel for Mac and Vision Pro.
     @State var showDictationHUD = false
 
     /// IP Lookup HUD; the model reads the clipboard when it opens.
